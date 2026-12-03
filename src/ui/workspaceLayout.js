@@ -114,7 +114,7 @@ function renderOverview({ state, t, navigateTo }) {
   if (!digest || !recommendations) return;
   const d = key => t(`design.${key}`);
   const counts = [
-    state.emails.filter(email => email.urgency === "High" && email.status !== "Done").length,
+    state.emails.filter(email => email.needsUrgentAttention).length,
     state.drafts.filter(draft => draft.awaitingApproval).length,
     state.tasks.filter(task => task.status !== "Done").length
   ];
@@ -171,7 +171,7 @@ function renderOverview({ state, t, navigateTo }) {
 
 // Lists retain their existing rendered actions, checkboxes, notes, and selects.
 // Controls are moved, not copied: there is only one editor for each rendered item.
-function renderQueue({ state, t }, tab, config) {
+function renderQueue({ state, t, onPreviewDraft }, tab, config) {
   const root = document.querySelector(`#${tab}`);
   const table = root.querySelector("table");
   if (!table?.tBodies[0]) return;
@@ -191,16 +191,17 @@ function renderQueue({ state, t }, tab, config) {
   search.value = searches.get(tab) || "";
   searchBox.append(search);
   list.append(searchBox);
-  const filters = queueFilters.get(tab) || { status: "all", priority: "all", due: "all" };
+  const filters = queueFilters.get(tab) || { status: "all", priority: "all", due: "all", workMode: "all" };
   const filterControls = node("div", "queue-extra-filters");
   if (tab !== "drafts") {
     const definitions = [["status", ["all", "Open", "Done"]], ["priority", ["all", "High", "Medium", "Low"]]];
-    if (tab === "tasks") definitions.push(["due", ["all", "overdue", "today"]]);
+    if (tab === "tasks") definitions.push(["due", ["all", "overdue", "today"]], ["workMode", ["all", "action_required", "waiting"]]);
     for (const [key, values] of definitions) {
-      const label = node("label", "", t(`employee.${key}`));
+      const label = node("label", "", t(`${key === "workMode" ? "taskWork" : "employee"}.${key}`));
+      if (key === "workMode") label.classList.add("work-mode-filter");
       const control = node("select");
       control.dataset.queueFilter = key;
-      values.forEach(value => { const option = node("option", "", t(`employee.${value}`)); option.value = value; control.append(option); });
+      values.forEach(value => { const option = node("option", "", t(`${key === "workMode" && value !== "all" ? "taskWork" : "employee"}.${value}`)); option.value = value; control.append(option); });
       control.value = filters[key];
       control.onchange = () => { filters[key] = control.value; queueFilters.set(tab, filters); filter(); };
       label.append(control);
@@ -278,11 +279,12 @@ function renderQueue({ state, t }, tab, config) {
       detail.replaceChildren(view);
     };
     select.addEventListener("click", () => {
+      if (tab === "drafts" && onPreviewDraft() === false) return;
       choose();
-      // Review uses exactly the same API-backed handler as the original button.
-      if (tab !== "tasks") trigger.click();
+      // Inbox selection retains its existing review behavior; draft review is explicit.
+      if (tab === "triage") trigger.click();
     });
-    entries.push({ id, entry, select, view, choose, record, text: searchText([title, subtitle, record.body, record.senderEmail, record.notes, record.description, record.category, ...(record.assignedEmployees || []).map(employee => employee.name)].join(" ")) });
+    entries.push({ id, entry, select, view, choose, record, text: searchText([title, subtitle, record.body, record.senderEmail, record.notes, record.waitingFor, record.description, record.category, ...(record.assignedEmployees || []).map(employee => employee.name)].join(" ")) });
   });
   const noMatch = node("p", "empty-state", d("noMatch"));
   noMatch.hidden = true;
@@ -299,6 +301,7 @@ function renderQueue({ state, t }, tab, config) {
         || (filters.status !== "all" && record.status !== filters.status)
         || (filters.priority !== "all" && (record.priority || record.urgency) !== filters.priority)
         || (filters.due === "overdue" && !record.overdue)
+        || (filters.workMode !== "all" && record.workMode !== filters.workMode)
         || (filters.due === "today" && !record.dueToday);
     });
     noMatch.hidden = entries.some(item => !item.entry.hidden);
@@ -436,7 +439,7 @@ export function applyWorkspaceLayout(context) {
   renderQueue(context, "tasks", {
     records: state.tasks, trigger: "[data-review-task]", attribute: "data-review-task", checkColumn: 0,
     title: item => item.title, subtitle: item => item.assignedEmployee?.name || context.t("tasks.unassigned"), avatar: item => item.assignedEmployee?.name || item.title,
-    status: item => `${item.priority} · ${item.status}`, omit: [0], labels: ["done", "details", "priority", "assigned", "source", "notes"]
+    status: item => `${context.t(`employee.${item.priority}`)} · ${context.t(`employee.${item.status}`)} · ${context.t(`taskWork.${item.workMode}`)}${item.waitingFor ? `: ${item.waitingFor}` : ""}`, omit: [0], labels: ["done", "details", "priority", "assigned", "source", "notes"]
   });
   placeReview(context);
   renderSettings(context);

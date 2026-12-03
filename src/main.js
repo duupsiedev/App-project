@@ -71,6 +71,7 @@ import {
 // ============================================================================
 
 const app = document.querySelector("#app");
+let draftReviewVersion = 0;
 const VALID_TABS = new Set(["dashboard", "import", "triage", "tasks", "compose", "rules", "drafts", "admin", "preferences", "team"]);
 
 const state = {
@@ -399,7 +400,7 @@ function getTriageFilteredEmails() {
   const accountingCategory = categoryNameById("cat-accounting", "Accounting");
   return state.emails.filter((email) => {
     if (state.triageCategoryFilter !== "all" && email.category !== state.triageCategoryFilter) return false;
-    if (state.triageFilter === "urgent") return email.status !== "Done" && email.urgency === "High";
+    if (state.triageFilter === "urgent") return email.needsUrgentAttention;
     if (state.triageFilter === "invoices") return email.status !== "Done" && email.category === accountingCategory;
     return true;
   });
@@ -531,7 +532,16 @@ function render() {
   renderConfirmModal();
   renderAssistant();
   renderDemoSession();
-  applyWorkspaceLayout({ state, t, canAccessTab, navigateTo });
+  applyWorkspaceLayout({ state, t, canAccessTab, navigateTo, onPreviewDraft: () => {
+    const editor = document.querySelector("#draftsDetail [data-draft-editor]");
+    if (editor && state.selectedDraft && editor.value !== state.selectedDraft.text) {
+      toast(t("trust.saveBeforePreview"), true);
+      return false;
+    }
+    draftReviewVersion += 1;
+    state.selectedDraft = null;
+    return true;
+  } });
   applyAppearance(state.session ? state.preferences : null, state.categories);
 }
 
@@ -563,7 +573,7 @@ function renderPreferences() {
 // ============================================================================
 
 function renderDashboard() {
-  const openEmails = state.emails.filter((email) => email.status !== "Done").length;
+  const openEmails = state.emails.filter((email) => email.needsAttention).length;
   const digest = state.digest;
   document.querySelector("#dashboard").innerHTML = `
     <div class="grid cols-3">
@@ -769,7 +779,7 @@ function renderTasks() {
       || state.taskAssigneeFilter === "all"
       || (state.taskAssigneeFilter === "unassigned" ? !task.assignedEmployees.length : task.assignedEmployees.some(employee => employee.id === state.taskAssigneeFilter));
     const matchesFollowUp = state.taskFollowUpFilter === "all"
-      || (state.taskFollowUpFilter === "scheduled" && task.followUp?.enabled)
+      || (state.taskFollowUpFilter === "scheduled" && task.followUp?.active)
       || (state.taskFollowUpFilter === "overdue" && task.followUp?.overdue);
     return matchesAssignee && matchesFollowUp;
   });
@@ -787,6 +797,7 @@ function renderTasks() {
               <td>
                 <strong>${escapeHtml(task.title)}</strong><br>
                 <small>${escapeHtml(task.description)}</small>
+                <p>${t(`taskWork.${task.workMode}`)}${task.waitingFor ? `: ${escapeHtml(task.waitingFor)}` : ""}</p>
                 ${task.dueAt ? `<p>${t("taskWork.dueAt")}: ${escapeHtml(task.dueAt)}</p>` : ""}
                 ${task.historySummary?.latestLabel ? `
                   <div class="task-history-summary">
@@ -801,7 +812,7 @@ function renderTasks() {
                   </label>
                   ${task.followUp?.enabled ? `
                     <input class="follow-up-date" type="date" data-task-follow-up-date="${task.id}" value="${escapeHtml(task.followUp.dueAt?.slice(0, 10) || "")}" aria-label="${t("tasks.followUpDate")}">
-                    <small class="${task.followUp.overdue ? "follow-up-overdue" : ""}">${task.followUp.overdue ? t("tasks.overdue") : `${t("tasks.scheduled")} ${formatLocalDate(task.followUp.dueAt)}`}</small>
+                    <small class="${task.followUp.overdue ? "follow-up-overdue" : ""}">${task.followUp.status === "paused" ? t("taskWork.pausedReminder") : task.followUp.overdue ? t("tasks.overdue") : `${t("tasks.scheduled")} ${formatLocalDate(task.followUp.dueAt)}`}</small>
                   ` : ""}
                 </div>
               </td>
@@ -1339,7 +1350,7 @@ function taskRestoreSummary(values) {
     const display = field === "assignedTo"
       ? state.employees.find(employee => employee.id === value)?.name || (value || t("tasks.unassigned"))
       : field === "collaboratorIds" ? (value || []).map(id => state.employees.find(employee => employee.id === id)?.name || id).join(", ") || t("taskWork.none")
-      : ["priority", "status"].includes(field) ? t(`taskWork.${value}`) : value || t("taskWork.none");
+      : ["priority", "status", "workMode"].includes(field) ? t(`taskWork.${value}`) : value || t("taskWork.none");
     return `${t(`taskWork.${field}`)}: ${display}`;
   }).join("; ");
 }
@@ -1347,7 +1358,7 @@ function taskRestoreSummary(values) {
 function renderTaskDrawer(root) {
   const task = state.selectedTask;
   const history = Array.isArray(task.history) ? task.history : [];
-  const followUpLabel = task.followUp?.enabled
+  const followUpLabel = task.followUp?.status === "paused" ? t("taskWork.pausedReminder") : task.followUp?.enabled
     ? task.followUp.overdue
       ? `${t("tasks.overdue")} - ${formatLocalDate(task.followUp.dueAt)}`
       : `${t("tasks.scheduled")} ${formatLocalDate(task.followUp.dueAt)}`
@@ -1367,6 +1378,7 @@ function renderTaskDrawer(root) {
 
       <div class="drawer-grid">
         <div class="mini-stat"><span>${t("tasks.assignedTo")}</span><strong>${escapeHtml(task.assignedEmployee?.name || t("tasks.unassigned"))}</strong></div>
+        <div class="mini-stat"><span>${t("taskWork.workMode")}</span><strong>${t(`taskWork.${task.workMode}`)}${task.waitingFor ? `: ${escapeHtml(task.waitingFor)}` : ""}</strong></div>
         <div class="mini-stat"><span>${t("tasks.followUp")}</span><strong>${escapeHtml(followUpLabel)}</strong></div>
       </div>
 
@@ -2008,8 +2020,11 @@ document.addEventListener("click", async (event) => {
 
   if (target.dataset.reviewDraft) {
     const id = target.dataset.reviewDraft;
+    const version = ++draftReviewVersion;
     await runAction(`review-draft-${id}`, async () => {
-      state.selectedDraft = await getDraftDetail(id);
+      const draft = await getDraftDetail(id);
+      if (version !== draftReviewVersion) return;
+      state.selectedDraft = draft;
       state.selectedEmail = null;
       state.selectedRule = null;
       state.selectedEmployee = null;

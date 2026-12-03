@@ -366,6 +366,8 @@ function normalizeTask(task) {
     requestedByEmployeeId: task.requestedByEmployeeId || null,
     status: task.status === "Done" ? "Done" : "Open",
     notes: task.notes || "",
+    workMode: task.workMode === "waiting" ? "waiting" : "action_required",
+    waitingFor: task.workMode === "waiting" ? String(task.waitingFor || "") : "",
     dueAt: task.dueAt || null,
     followUp: {
       enabled: followUpEnabled,
@@ -508,6 +510,16 @@ function emailIsComplete(email) {
   return email.workflowState === WORKFLOW_STATE.COMPLETED || email.workflowState === WORKFLOW_STATE.NO_REPLY_NEEDED;
 }
 
+// Preparation completion is not delivery or resolution. Until a future backend
+// supplies those facts, approved replies still need human attention.
+function emailNeedsAttention(email) {
+  return !email.archivedAt && email.workflowState !== WORKFLOW_STATE.NO_REPLY_NEEDED;
+}
+
+function emailNeedsUrgentAttention(email) {
+  return emailNeedsAttention(email) && email.urgency === "High";
+}
+
 function draftReadyForApproval(draft) {
   const email = state.emails.find((item) => item.id === (draft.emailId || draft.id));
   return email?.workflowState === WORKFLOW_STATE.DRAFT_SAVED;
@@ -600,6 +612,8 @@ function buildEmailView(email) {
     automationSuggestions: matchingRules(email).map(rule => ({ id: rule.id, title: rule.title, category: rule.category, explanation: rule.explanation, description: rule.desc })),
     archived: Boolean(email.archivedAt),
     reviewed: isReviewed,
+    needsAttention: emailNeedsAttention(email),
+    needsUrgentAttention: emailNeedsUrgentAttention(email),
     noReplyNeeded,
     noReplySuggested: isInformational(email) && !draftStarted && !isDone,
     canMarkNoReply: canMarkNoReply(email),
@@ -717,7 +731,8 @@ function buildTaskView(task) {
     dueToday: task.status !== "Done" && task.dueAt === localDateKey(),
     followUp: {
       ...task.followUp,
-      status: !followUpDueAt ? "not_scheduled" : followUpOverdue ? "overdue" : "scheduled",
+      active: Boolean(followUpDueAt && task.status !== "Done"),
+      status: !followUpDueAt ? "not_scheduled" : task.status === "Done" ? "paused" : followUpOverdue ? "overdue" : "scheduled",
       overdue: followUpOverdue
     },
     historySummary: {
@@ -910,16 +925,16 @@ function normalizeEmployeeInput(employee, existingId = null) {
 }
 
 function buildDigest() {
-  const openEmails = visibleEmails().filter((email) => !emailIsComplete(email));
+  const openEmails = visibleEmails().filter(emailNeedsAttention);
   const draftViews = accessibleDrafts().map(buildDraftView);
   const readyDrafts = draftViews.filter((draft) => draft.isReadyForHumanSend).length;
   const waitingDrafts = draftViews.filter((draft) => draft.awaitingApproval).length;
   const byCategory = (category) => openEmails.filter((email) => email.category === category);
-  const urgent = openEmails.filter((email) => email.urgency === "High");
+  const urgent = openEmails.filter(emailNeedsUrgentAttention);
 
   return {
     generatedAt: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
-    headline: `${openEmails.length} open emails need review. ${urgent.length} are urgent and ${waitingDrafts} drafts need approval.`,
+    headline: `${openEmails.length} emails need attention. ${urgent.length} are urgent, ${waitingDrafts} drafts need approval and ${readyDrafts} approved drafts await human send.`,
     urgentItems: urgent.map((email) => email.subject),
     draftsAwaitingApproval: waitingDrafts,
     readyForHumanSend: readyDrafts,
@@ -1018,7 +1033,7 @@ function answerAssistantCommand(rawMessage, context = {}) {
     .replace(/^(show |open |go to |affiche |afficher |montre |montrer |ouvre |ouvrir )/, "")
     .replace(/^(the |les |la |le |l )/, "");
   const inboxEmails = visibleEmails();
-  const urgentCount = inboxEmails.filter((email) => !emailIsComplete(email) && email.urgency === "High").length;
+  const urgentCount = inboxEmails.filter(emailNeedsUrgentAttention).length;
   const invoiceCategory = categoryName("cat-accounting", "Accounting");
   const invoiceCount = inboxEmails.filter((email) => !emailIsComplete(email) && email.category === invoiceCategory).length;
   const waitingDrafts = accessibleDrafts()
@@ -1615,7 +1630,7 @@ function taskError(code) {
 
 function validateTaskChanges(updates) {
   const changes = {};
-  for (const field of ["title", "notes", "priority", "status", "assignedTo", "collaboratorIds", "dueAt"]) {
+  for (const field of ["title", "notes", "priority", "status", "assignedTo", "collaboratorIds", "dueAt", "workMode", "waitingFor"]) {
     if (Object.hasOwn(updates, field)) changes[field] = updates[field];
   }
   if ("title" in changes) {
@@ -1623,6 +1638,8 @@ function validateTaskChanges(updates) {
     if (!changes.title) throw taskError("titleRequired");
   }
   if ("notes" in changes) changes.notes = String(changes.notes || "").trim();
+  if ("workMode" in changes && !["action_required", "waiting"].includes(changes.workMode)) throw taskError("invalidWorkMode");
+  if ("waitingFor" in changes) changes.waitingFor = String(changes.waitingFor || "").trim();
   if ("priority" in changes && !["High", "Medium", "Low"].includes(changes.priority)) throw taskError("invalidPriority");
   if ("status" in changes && !["Open", "Done"].includes(changes.status)) throw taskError("invalidStatus");
   if ("assignedTo" in changes && changes.assignedTo && !state.employees.some(employee => employee.id === changes.assignedTo)) throw taskError("invalidAssignee");
@@ -1646,8 +1663,15 @@ function taskForUpdate(id) {
   return task;
 }
 
+function validateWaitingContext(current, changes) {
+  const candidate = { ...current, ...changes };
+  if (candidate.workMode === "waiting" && !candidate.waitingFor?.trim()) throw taskError("waitingForRequired");
+  if (candidate.workMode !== "waiting" && ("workMode" in changes || "waitingFor" in changes)) changes.waitingFor = "";
+}
+
 // Store only changed fields: recovery never rewinds unrelated email/workflow data.
 function applyTaskChanges(task, changes, action = "updated", restoredEntryId = null) {
+  validateWaitingContext(task, changes);
   if ("assignedTo" in changes || "collaboratorIds" in changes) {
     changes.collaboratorIds = (changes.collaboratorIds || task.collaboratorIds || []).filter(id => id !== (changes.assignedTo ?? task.assignedTo));
   }
@@ -1673,9 +1697,11 @@ export async function createTask(input = {}) {
   await delay(400);
   const changes = validateTaskChanges({
     title: input.title, notes: input.notes || "", priority: input.priority || "Medium",
+    workMode: input.workMode ?? "action_required", waitingFor: input.waitingFor ?? "",
     dueAt: input.dueAt, assignedTo: input.assignedTo ?? sessionEmployeeId(), collaboratorIds: input.collaboratorIds || []
   });
   if (isEmployeeSession() && changes.assignedTo !== sessionEmployeeId()) throw taskError("forbidden");
+  validateWaitingContext({}, changes);
   const task = normalizeTask({ ...changes, id: `task-${crypto.randomUUID()}` });
   task.history.push({ id: crypto.randomUUID(), at: task.createdAt, action: "created", label: "Task created" });
   state.tasks.push(task);

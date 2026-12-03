@@ -93,6 +93,8 @@ try {
   await page.locator("[data-close-drawer]").filter({ hasText: "Close" }).last().click();
   await page.locator('[data-destination="drafts"]').click();
   await page.locator("#drafts .queue-item").first().click();
+  assert.equal(await page.locator("#draftsDetail [data-draft-editor]").count(), 0, "Selecting a draft only previews it");
+  await page.locator("#draftsDetail [data-review-draft]").click();
   await page.locator("#draftsDetail [data-draft-editor]").waitFor();
   assert.equal(await page.locator("[data-draft-editor]").inputValue(), "A reviewed local reply for the redesign regression test.");
   await page.screenshot({ path: ".courio-review/draft-review-desktop.png" });
@@ -102,6 +104,11 @@ try {
   await page.locator('[data-destination="drafts"]').waitFor();
   await page.locator('[data-destination="drafts"]').click();
   assert.match(await page.locator("#drafts").innerText(), /Ready|ready|complete/);
+  await page.locator('[data-destination="dashboard"]').click();
+  assert.match(await page.locator('.overview-metric').first().innerText(), /1\s+urgent emails/);
+  await page.locator('.overview-metric').first().click();
+  assert(await page.locator('#triage .queue-item').filter({ hasText: "Very unhappy about no response" }).isVisible());
+  assert.match(await page.locator('#triage .queue-item').filter({ hasText: "Very unhappy about no response" }).innerText(), /Not sent/);
   await page.locator('[data-destination="dashboard"]').click();
   const readyQueue = page.locator('#dashboard section').filter({ hasText: "Approved drafts awaiting human send" });
   assert.match(await readyQueue.innerText(), /\(1\)/);

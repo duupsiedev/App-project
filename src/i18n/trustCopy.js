@@ -1,5 +1,6 @@
 export const trustCopy = {
   en: {
+    saveBeforePreview: "Save your changes or close the current review before previewing another draft.",
     noReply: "Reviewed - no reply needed",
     markNoReply: "No reply needed",
     noReplyHint: "This message appears informational. Review it, then confirm no reply is needed or prepare a reply if appropriate.",
@@ -10,7 +11,7 @@ export const trustCopy = {
     reopen: "Reopen for review",
     reopened: "Reopened. Review the message before choosing the next action.",
     reviewFirst: "Review before deciding",
-    ready: "Ready for human send",
+    ready: "Ready for human send · Not sent",
     approve: "Approve for human send",
     approvalHint: "Approval finishes preparation only; nothing is sent.",
     notSent: "Preparation is complete. Nothing has been sent, and the customer's issue is not marked resolved.",
@@ -21,6 +22,7 @@ export const trustCopy = {
     unsupported: "This local demo supports navigation commands, not open-ended analysis. Try Triage, urgent emails, drafts, invoices or digest. I have not changed anything."
   },
   fr: {
+    saveBeforePreview: "Enregistrez vos modifications ou fermez la révision actuelle avant de consulter un autre brouillon.",
     noReply: "Révisé - aucune réponse requise",
     markNoReply: "Aucune réponse requise",
     noReplyHint: "Ce message semble informatif. Révisez-le, puis confirmez qu'aucune réponse n'est nécessaire ou préparez une réponse au besoin.",
@@ -31,7 +33,7 @@ export const trustCopy = {
     reopen: "Rouvrir pour révision",
     reopened: "Message rouvert. Révisez-le avant de choisir la prochaine action.",
     reviewFirst: "Réviser avant de décider",
-    ready: "Prêt pour l'envoi manuel",
+    ready: "Prêt pour l'envoi manuel · Non envoyé",
     approve: "Approuver pour l'envoi manuel",
     approvalHint: "L'approbation termine seulement la préparation; aucun envoi n'a lieu.",
     notSent: "La préparation est terminée. Aucun envoi n'a eu lieu et le problème du client n'est pas considéré comme résolu.",

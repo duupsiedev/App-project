@@ -1,5 +1,9 @@
 export const taskCopy = {
   en: {
+    workMode: "Next action", action_required: "We need to act", waiting: "Waiting for someone",
+    waitingFor: "Waiting for", waitingForPlaceholder: "Customer, supplier or colleague",
+    waitingForRequired: "Name the person or organization you are waiting for.", invalidWorkMode: "Choose a valid next action.",
+    pausedReminder: "Reminder paused while this task is complete",
     collaboratorIds: "Additional assignees", followUpRequested: "Follow-up requested from a colleague",
     add: "Add task", edit: "Edit task", emailTask: "Open / assign task",
     title: "Title", notes: "Notes", priority: "Priority", assignedTo: "Assigned to",
@@ -17,6 +21,10 @@ export const taskCopy = {
     none: "None", myTasks: "My tasks"
   },
   fr: {
+    workMode: "Prochaine action", action_required: "À nous d'agir", waiting: "En attente de quelqu'un",
+    waitingFor: "En attente de", waitingForPlaceholder: "Client, fournisseur ou collègue",
+    waitingForRequired: "Indiquez la personne ou l'organisation dont vous attendez une réponse.", invalidWorkMode: "Choisissez une prochaine action valide.",
+    pausedReminder: "Rappel en pause tant que cette tâche est terminée",
     collaboratorIds: "Autres responsables", followUpRequested: "Suivi demandé à un collègue",
     add: "Ajouter une tâche", edit: "Modifier la tâche", emailTask: "Ouvrir / assigner la tâche",
     title: "Titre", notes: "Notes", priority: "Priorité", assignedTo: "Assignée à",

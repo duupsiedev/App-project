@@ -19,6 +19,7 @@ export function appendEmployeeTasks(root, tasks, t) {
   section.className = "employee-today-tasks";
   section.innerHTML = `<h2>${t("employee.myWork")} (${tasks.length})</h2>${tasks.length ? tasks.map(task => `
     <div class="team-row"><div><strong>${escapeHtml(task.title)}</strong><p>${t(`employee.${task.status}`)} · ${t(`employee.${task.priority}`)}${task.dueAt ? ` · ${escapeHtml(task.dueAt)}` : ""}</p>
+    <p>${t(`taskWork.${task.workMode}`)}${task.waitingFor ? `: ${escapeHtml(task.waitingFor)}` : ""}</p>
     <small>${escapeHtml(task.assignedEmployees.map(employee => employee.name).join(", "))}</small></div>
     <button class="btn subtle" data-edit-task="${escapeHtml(task.id)}">${t("taskWork.edit")}</button></div>`).join("") : `<p class="empty-state">${t("employee.noTasks")}</p>`}`;
   root.append(section);

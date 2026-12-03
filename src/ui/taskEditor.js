@@ -11,6 +11,8 @@ export function renderTaskEditor(root, task, employees, admin, t) {
       <form data-task-editor class="form-grid">
         <label>${label("title")}<input name="title" required value="${escapeHtml(task.title || "")}"></label>
         <label>${label("notes")}<textarea name="notes">${escapeHtml(task.notes || "")}</textarea></label>
+        <label>${label("workMode")}<select name="workMode">${options(["action_required", "waiting"], task.workMode || "action_required")}</select></label>
+        <label data-waiting-context ${task.workMode === "waiting" ? "" : "hidden"}>${label("waitingFor")}<input name="waitingFor" value="${escapeHtml(task.waitingFor || "")}" placeholder="${label("waitingForPlaceholder")}" ${task.workMode === "waiting" ? "required" : ""}></label>
         <label>${label("priority")}<select name="priority">${options(["High", "Medium", "Low"], task.priority || "Medium")}</select></label>
         <label>${label("dueAt")}<input type="date" name="dueAt" value="${escapeHtml(task.dueAt || "")}"></label>
         ${admin ? `<label>${label("assignedTo")}<select name="assignedTo"><option value="">${t("tasks.unassigned")}</option>${employees.map(employee => `<option value="${escapeHtml(employee.id)}" ${task.assignedTo === employee.id ? "selected" : ""}>${escapeHtml(employee.name)}</option>`).join("")}</select></label>` : ""}
@@ -19,4 +21,9 @@ export function renderTaskEditor(root, task, employees, admin, t) {
         <button class="btn primary" type="submit">${label("save")}</button>
       </form>
     </aside>`;
+  root.querySelector('[name="workMode"]').onchange = event => {
+    const waiting = event.target.value === "waiting";
+    root.querySelector('[data-waiting-context]').hidden = !waiting;
+    root.querySelector('[name="waitingFor"]').required = waiting;
+  };
 }
